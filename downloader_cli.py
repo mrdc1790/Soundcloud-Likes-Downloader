@@ -53,7 +53,11 @@ likes/count shortcuts use SOUNDCLOUD_LIKES_URL (or the personal edition's defaul
     cli.add_argument("count", nargs="?", help="count after URL/likes, or URL after the url subcommand")
     limit = cli.add_mutually_exclusive_group()
     limit.add_argument("--limit", type=positive_int, help="new completed downloads (alternative to positional count)")
-    limit.add_argument("--all", action="store_true", help="process the full collection")
+    limit.add_argument("--all", action="store_true", help="run without a completed-download limit")
+    cli.add_argument("--scan-limit", type=positive_int, metavar="N",
+                     help="consider at most the first N entries of each collection during downloads")
+    cli.add_argument("--stop-on-rate-limit", action="store_true",
+                     help="stop the run when yt-dlp reports HTTP 429")
     cli.add_argument("-o", "--output-dir", type=Path, default=Path(defaults.output), help="library folder (see README for edition default)")
     cli.add_argument("-v", "--verbose", action="store_true", help="show yt-dlp extraction, skips, progress and source details (compact by default)")
     auth = cli.add_argument_group("authentication (optional for public tracks)")
@@ -138,6 +142,8 @@ def resolve(cli, args):
     if count is not None and (args.limit is not None or args.all):
         cli.error("choose a positional count, --limit, or --all")
     inspection = args.list_formats or args.check_quality
+    if args.scan_limit and (inspection or args.dry_run):
+        cli.error("--scan-limit applies to downloads; use --preview-limit with --dry-run")
     if inspection and (count is not None or args.limit is not None or args.all):
         cli.error("format/quality inspection takes one track, without count/--limit/--all")
     if args.check_quality and not is_soundcloud(args.target):
@@ -215,6 +221,8 @@ def build_options(args, completed, cancelled, previous=None):
     if args.inspect:
         options.update({"listformats": True, "simulate": "list_only", "noplaylist": True,
                         "playlistend": 1, "extract_flat": "in_playlist"})
+    if args.scan_limit:
+        options["playlistend"] = args.scan_limit
     if args.dry_run:
         options["forceprint"] = {"video": ["Preview: %(title)s - %(uploader)s"]}
         if args.preview_limit:
@@ -226,6 +234,10 @@ def build_options(args, completed, cancelled, previous=None):
         archive = output / "downloaded_songs.txt"
         options["download_archive"] = set(archive.read_text(encoding="utf-8").splitlines()) if archive.exists() else set()
     return options
+
+
+def rate_limited_message(message):
+    return bool(re.search(r"\bHTTP (?:Error )?429\b", message, re.I))
 
 
 def auth_error_message(message):
@@ -386,6 +398,8 @@ def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None)
             if not args.dry_run and not args.inspect:
                 with (output / "download_log_ERROR.txt").open("a", encoding="utf-8") as handle:
                     handle.write(rendered + "\n")
+            if args.stop_on_rate_limit and rate_limited_message(message):
+                raise RuntimeError("HTTP 429 stopped this run. Wait before starting another download.")
 
     resources = ExitStack()
     try:

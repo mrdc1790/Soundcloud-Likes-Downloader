@@ -278,6 +278,46 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(sessions), 1)
         verify.assert_not_called()
 
+    def test_scan_limit_bounds_attempted_collection_entries_separately_from_completions(self):
+        visited = []
+        def entries():
+            for index in range(10):
+                visited.append(index)
+                yield track(str(index), duration=9999)
+
+        def download(ydl, urls):
+            ydl.process_ie_result({"_type": "playlist", "id": "fixture", "title": "Fixture",
+                                   "extractor": "soundcloud", "extractor_key": "Soundcloud",
+                                   "webpage_url": URL, "entries": entries()}, download=True)
+            return ydl._download_retcode
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(yt_dlp.YoutubeDL, "download", download):
+            status, stdout, stderr = self.run_cli([URL, "--all", "--scan-limit", "3", "-o", directory])
+        self.assertEqual(status, 0, stderr)
+        self.assertEqual(visited, [0, 1, 2])
+        self.assertNotIn("Completed ", stdout)
+
+    def test_http_429_stops_before_another_track_or_browser_retry(self):
+        visited = []
+        fixture = {"_type": "playlist", "id": "fixture", "title": "Fixture",
+                   "extractor": "soundcloud", "extractor_key": "Soundcloud", "webpage_url": URL,
+                   "entries": [{"_type": "url", "ie_key": "Soundcloud", "id": key,
+                                "url": "https://soundcloud.com/example/" + key} for key in ("first", "next")]}
+        def extract(ie, url):
+            visited.append(url.rsplit("/", 1)[-1])
+            raise yt_dlp.utils.ExtractorError("HTTP Error 429: Too Many Requests", expected=True)
+        def download(ydl, urls):
+            ydl.process_ie_result(fixture, download=True)
+            return ydl._download_retcode
+        with tempfile.TemporaryDirectory() as directory, patch.object(SoundcloudIE, "initialize", return_value=None), \
+                patch.object(SoundcloudIE, "_real_extract", extract), patch.object(yt_dlp.YoutubeDL, "download", download), \
+                patch("soundcloud_quality.verify_account") as verify:
+            status, _, stderr = self.run_cli([URL, "--all", "--stop-on-rate-limit", "-o", directory])
+        self.assertEqual(status, 1)
+        self.assertEqual(visited, ["first"])
+        self.assertIn("HTTP 429 stopped this run", stderr)
+        verify.assert_not_called()
+
     def test_nocache_keeps_limit_duration_and_hq_policy(self):
         with tempfile.TemporaryDirectory() as directory:
             def download(ydl, urls):

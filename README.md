@@ -232,3 +232,15 @@ write lock. The empty lock file can stay in the library. The operating
 system releases the lock when the process exits. Run one writer per library
 when sharing storage between a native Windows app and a Linux container,
 or between hosts, unless the filesystem's locking behavior is verified.
+
+### Limit collection scans
+
+Use `--scan-limit 150` on a collection download to cap how many entries
+yt-dlp considers in each collection. This counts archived and filtered entries
+toward the collection window. `--limit 25` independently caps completed
+downloads. Nested lists and provider retries can make more HTTP requests than
+there are entries. A scheduled run starts from the newest entries each time.
+
+Use `--stop-on-rate-limit` to stop the job when yt-dlp reports HTTP 429.
+The run exits with an error and keeps completed downloads in the history.
+This applies after yt-dlp's own retry handling.
