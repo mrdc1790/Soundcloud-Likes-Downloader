@@ -14,3 +14,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg xvfb
       - run: python -m pip install -r requirements.txt
       - run: xvfb-run -a python -m unittest discover -s tests -v
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t soundcloud-likes .
+      - run: docker run --rm --network none soundcloud-likes --help
+      - run: docker run --rm --network none --entrypoint sh soundcloud-likes -c 'ffmpeg -version && node --version'

@@ -6,6 +6,30 @@ The desktop app and CLI share the same download engine, quality rules, and dupli
 
 **Public defaults:** output `downloads` relative to the terminal; best available source, converted to MP3 V0; no account/cookie/profile preset. Use `--require-hq` to enforce SoundCloud HQ/original, or `--keep-original` to retain source audio.
 
+
+## Run the CLI in Docker
+
+Build from the repository and run it as a one-shot job. Mount a real library
+directory at `/library` to keep audio and both download histories across runs.
+The image contains Python, FFmpeg, and the Node runtime for YouTube extraction.
+
+```powershell
+docker build -t soundcloud-likes .
+docker run --rm soundcloud-likes --help
+$scLibrary = (Get-Item 'C:/path/to/music').FullName
+$scCookies = (Get-Item 'C:/private/cookies.txt').FullName
+docker run --rm --mount "type=bind,source=$scLibrary,target=/library" --mount "type=bind,source=$scCookies,target=/auth/cookies.txt,readonly" soundcloud-likes 'https://soundcloud.com/PROFILE/likes' --cookies /auth/cookies.txt --dry-run --preview-limit 5
+```
+
+The example previews at most five playlist entries. For a scheduled download
+of permitted audio, replace `--dry-run --preview-limit 5` with `--limit 25`
+after checking the preview and choosing a quality policy. Schedule one writer
+per mounted library and use the container exit code and logs to check results.
+Provide private cookies as a read-only runtime mount when authentication is
+required. Browser-profile sign-in and the desktop GUI require a host session.
+On Linux, pass `--user "$(id -u):$(id -g)"` if host file ownership matters.
+
+
 ## Desktop app
 
 Run `python soundcloud_gui.pyw` (or `python soundcloud_downloader.py --gui`). On Windows you can also double-click `soundcloud_gui.pyw` using the Python installation where you installed the requirements.

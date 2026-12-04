@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!requirements.txt
+!downloader_cli.py
+!soundcloud_downloader.py
+!soundcloud_quality.py
