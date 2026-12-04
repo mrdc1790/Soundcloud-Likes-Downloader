@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+import errno
 import os
 from pathlib import Path
 import re
@@ -256,6 +258,29 @@ def contextual_error(message, track, verbose=False):
     return result + (f"\n  {link}" if link else "")
 
 
+@contextmanager
+def library_lock(output):
+    """Lock one library across CLI, desktop, and scheduled processes."""
+    # Keep the same file on disk so a newly opened handle sees the same lock.
+    with (output / ".download.lock").open("a+b") as handle:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno in {errno.EACCES, errno.EAGAIN}:
+                raise RuntimeError(
+                    "Another download is using this library. Wait for that run to finish."
+                ) from error
+            raise
+        yield
+        # Closing the sole handle releases the OS lock, including on interruption.
+
+
 def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None):
     """Run the CLI, optionally reporting structured desktop events.
 
@@ -362,13 +387,15 @@ def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None)
                 with (output / "download_log_ERROR.txt").open("a", encoding="utf-8") as handle:
                     handle.write(rendered + "\n")
 
+    resources = ExitStack()
     try:
         check_cancel()
+        if not args.dry_run and not args.inspect:
+            output.mkdir(parents=True, exist_ok=True)
+            resources.enter_context(library_lock(output))
         if not args.nocache and not args.inspect:
             previous.update(read_title_history(output))
         options = build_options(args, completed, DownloadCancelled, previous)
-        if not args.dry_run and not args.inspect:
-            output.mkdir(parents=True, exist_ok=True)
         refresh_browser = args.refresh_browser or args.browser
         refresh_profile = args.refresh_profile if args.refresh_browser else args.profile
         previous_errors = False
@@ -478,3 +505,5 @@ def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None)
         print(f"Failed: {error}", file=sys.stderr)
         emit("error", message=str(error))
         return 1
+    finally:
+        resources.close()

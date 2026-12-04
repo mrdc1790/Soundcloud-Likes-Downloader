@@ -193,7 +193,7 @@ with patch.object(yt_dlp.YoutubeDL, "download", download):
                     runner.process.wait(timeout=10)
             self.assertEqual(events[-1], {"type": "exit", "code": 130})
             self.assertTrue(any(event["type"] == "cancelled" for event in events))
-            self.assertEqual(list(Path(directory).iterdir()), [])
+            self.assertEqual([p.name for p in Path(directory).iterdir()], [".download.lock"])
 
     def test_real_worker_reports_invalid_usage_without_network_or_gui(self):
         with tempfile.TemporaryDirectory() as directory:

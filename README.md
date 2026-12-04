@@ -222,3 +222,13 @@ Tests use synthetic formats/accounts and local fixtures; they never read real br
 Desktop tests also exercise settings, command validation, the real worker process, bounded preview, safe cancellation and the Tk form, including layout, keyboard scrolling and theme fallback. Linux CI uses Xvfb for the form test. `downloader_gui.py` owns the window; `downloader_ui.py` owns presentation helpers; `downloader_desktop.py` owns settings and the isolated CLI worker. These shared modules and tests are kept identical in both editions.
 
 Only download content you have permission to save. No project license file is currently included.
+
+### Concurrent downloads
+
+CLI, desktop, and scheduled downloads share a lock in the output directory.
+A second download targeting the same library exits before reading the
+histories or contacting the provider. Metadata previews can run without the
+write lock. The empty lock file can stay in the library. The operating
+system releases the lock when the process exits. Run one writer per library
+when sharing storage between a native Windows app and a Linux container,
+or between hosts, unless the filesystem's locking behavior is verified.

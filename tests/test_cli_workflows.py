@@ -83,6 +83,29 @@ class WorkflowTests(unittest.TestCase):
             # Runtime/dependency warnings on stderr are deliberately not errors.
             self.assertTrue(stderr.endswith(expected_errors))
 
+    def test_library_lock_blocks_a_second_process_and_releases_on_exit(self):
+        probe = (
+            "import sys; from pathlib import Path; from downloader_cli import library_lock\n"
+            "with library_lock(Path(sys.argv[1])): pass"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            library = Path(directory)
+            with app.library_lock(library):
+                refused = subprocess.run([sys.executable, "-c", probe, directory],
+                                         capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("Another download is using this library", refused.stderr)
+                with patch.object(app.shutil, "which", return_value="fixture"), \
+                        patch("soundcloud_quality.authenticated_session") as authenticate:
+                    status, _, stderr = self.run_cli([URL, "-o", directory])
+                self.assertEqual(status, 1)
+                self.assertIn("Another download is using this library", stderr)
+                authenticate.assert_not_called()
+                self.assertFalse((library / "download_log.txt").exists())
+            recovered = subprocess.run([sys.executable, "-c", probe, directory],
+                                       capture_output=True, text=True, timeout=10)
+            self.assertEqual(recovered.returncode, 0, recovered.stderr)
+
     def test_source_summary_does_not_assume_original_bitrate(self):
         self.assertEqual(app.source_summary({"format_id": "download", "ext": "flac"}),
                          "creator original FLAC, bitrate unreported")
@@ -390,7 +413,9 @@ class WorkflowTests(unittest.TestCase):
             status, stdout, stderr = self.run_cli([URL, "--no-cache", "-o", directory])
             self.assertEqual(status, 0, stderr)
             self.assertIn("Completed 1:", stdout)
-            self.assertEqual(before, {p.name: p.read_bytes() for p in output.iterdir()})
+            after = {p.name: p.read_bytes() for p in output.iterdir()}
+            self.assertEqual(after.pop(".download.lock"), b"")
+            self.assertEqual(before, after)
 
     def test_aliases_and_personal_defaults(self):
         defaults = app.Defaults(output="personal", likes_url="https://soundcloud.com/user/likes", cookies="missing.txt", require_hq=True)
