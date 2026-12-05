@@ -10,3 +10,12 @@ download_log*.txt
 .soundcloud-gui.json
 .soundcloud-gui.tmp
 .idea/
+
+# Local development files
+/.codex/
+/.dekko/
+.env.*
+Thumbs.db
+.DS_Store
+.pytest_cache/
+!.env.example

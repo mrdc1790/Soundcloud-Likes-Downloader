@@ -35,3 +35,9 @@ contributors are not expected to have access.
 - In the final work summary, briefly state the Project update, or explain why
   tracking was unnecessary or unavailable. These instructions guide agents
   during work; they do not create a background synchronization service.
+
+## Layout and checks
+
+- `soundcloud_downloader.py` is the CLI entry point. `downloader_cli.py` and `soundcloud_quality.py` handle shared workflow and format selection. See `DESKTOP_GUI.md` for the desktop app.
+- Install dependencies with `python -m pip install -r requirements.txt`. Run `python -m unittest discover -s tests -v` from the root. Linux CI runs it under `xvfb-run -a` with FFmpeg installed.
+- Keep live browser cookies and download history out of fixtures. Use mocked downloader inputs when checking workflow behavior.
