@@ -1,3 +1,4 @@
+import base64
 import contextlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
@@ -12,6 +13,7 @@ from unittest.mock import patch
 import wave
 
 import yt_dlp
+from mutagen.oggopus import OggOpus
 from yt_dlp.extractor.soundcloud import SoundcloudIE
 
 import downloader_cli as app
@@ -66,13 +68,13 @@ class WorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(SoundcloudIE, "initialize", return_value=None), \
                 patch.object(SoundcloudIE, "_real_extract", extract), patch.object(yt_dlp.YoutubeDL, "download", download), \
                 patch.object(yt_dlp.YoutubeDL, "process_info", process):
-            status, stdout, stderr = self.run_cli([URL, "--require-hq", "-o", directory])
+            status, stdout, stderr = self.run_cli([URL, "--mp3", "--require-hq", "-o", directory])
             self.assertEqual(status, 1)
             self.assertIn("Skipped (region restricted): Region-blocked song", stderr)
             self.assertIn("https://soundcloud.com/artist/region", stderr)
             self.assertIn("Skipped (DRM protected): DRM-blocked song", stderr)
             self.assertIn("https://soundcloud.com/artist/drm", stderr)
-            self.assertIn("[source: hls_aac_256k, 256 kbps]", stdout)
+            self.assertIn("[source: hls_aac_256k, aac, 256 kbps, sample rate unreported]", stdout)
             self.assertNotIn("Downloading info JSON", stdout)
             self.assertEqual(Path(directory, "downloaded_songs.txt").read_text().splitlines(), ["soundcloud 23"])
             expected_errors = ("Skipped (region restricted): Region-blocked song\n"
@@ -108,9 +110,9 @@ class WorkflowTests(unittest.TestCase):
 
     def test_source_summary_does_not_assume_original_bitrate(self):
         self.assertEqual(app.source_summary({"format_id": "download", "ext": "flac"}),
-                         "creator original FLAC, bitrate unreported")
+                         "creator original FLAC, codec unreported, bitrate unreported, sample rate unreported")
         self.assertEqual(app.source_summary({"format_id": "download", "ext": "mp3", "abr": 128}),
-                         "creator original MP3, 128 kbps")
+                         "creator original MP3, codec unreported, 128 kbps, sample rate unreported")
 
     def test_page_errors_or_mismatched_ids_do_not_inherit_a_song_title(self):
         item = {"id": "21", "title": "Previous song", "webpage_url": URL}
@@ -182,13 +184,19 @@ class WorkflowTests(unittest.TestCase):
                 audio.setframerate(44100)
                 audio.writeframes(b"\x00\x00" * 4410)
             audio_bytes = source.getvalue()
+            cover = base64.b64decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1Pe"
+                "AAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+            )
             class FixtureHandler(BaseHTTPRequestHandler):
                 def do_GET(self):
+                    is_cover = self.path == "/cover.png"
+                    body = cover if is_cover else audio_bytes
                     self.send_response(200)
-                    self.send_header("Content-Type", "audio/wav")
-                    self.send_header("Content-Length", str(len(audio_bytes)))
+                    self.send_header("Content-Type", "image/png" if is_cover else "application/octet-stream")
+                    self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
-                    self.wfile.write(audio_bytes)
+                    self.wfile.write(body)
                 def log_message(self, *args):
                     pass
             server = HTTPServer(("127.0.0.1", 0), FixtureHandler)
@@ -209,13 +217,14 @@ class WorkflowTests(unittest.TestCase):
                 ydl.process_ie_result(info, download=True)
                 return ydl._download_retcode
             with patch("soundcloud_quality.authenticated_session", session), patch.object(yt_dlp.YoutubeDL, "download", download):
-                status, stdout, stderr = self.run_cli([URL, "-o", str(output)])
+                status, stdout, stderr = self.run_cli([URL, "--mp3", "-o", str(output)])
             self.assertEqual(status, 0, stderr)
             self.assertEqual(len(list(output.rglob("*.mp3"))), 1)
             self.assertFalse(list(output.rglob("*.wav")))
             self.assertEqual((output / "downloaded_songs.txt").read_text().strip(), "soundcloud 1")
             self.assertIn("Completed 1:", stdout)
-            self.assertIn("[source: fixture, bitrate unreported]", stdout)
+            self.assertIn("[source: fixture, pcm_s16le, bitrate unreported, sample rate unreported]", stdout)
+            self.assertIn("[output codec: mp3, re-encoded: yes]", stdout)
             existing = next(output.rglob("*.mp3"))
             before = (existing.read_bytes(), existing.stat().st_mtime_ns)
             def second_download(ydl, urls):
@@ -226,12 +235,49 @@ class WorkflowTests(unittest.TestCase):
                     ydl.process_ie_result(info, download=True)
                 return ydl._download_retcode
             with patch("soundcloud_quality.authenticated_session", session), patch.object(yt_dlp.YoutubeDL, "download", second_download):
-                status, stdout, stderr = self.run_cli([URL, "--no-cache", "-o", str(output)])
+                status, stdout, stderr = self.run_cli([URL, "--mp3", "--no-cache", "-o", str(output)])
             self.assertEqual(status, 0, stderr)
             self.assertEqual(before, (existing.read_bytes(), existing.stat().st_mtime_ns))
             self.assertEqual(len(list(output.rglob("*.mp3"))), 2)
             self.assertIn("Completed 1: Fixture 2", stdout)
             self.assertNotIn("Fixture extra", stdout)
+
+            webm = Path(directory) / "fixture.webm"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "wav", "-i", "pipe:0",
+                            "-c:a", "libopus", str(webm)], input=audio_bytes, check=True)
+            audio_bytes = webm.read_bytes()
+            youtube = "https://www.youtube.com/watch?v=fixture"
+
+            def download_opus(ydl, urls):
+                info = track("opus")
+                info.update(extractor="youtube", extractor_key="Youtube", webpage_url=youtube)
+                info["thumbnails"] = [{"url": f"http://127.0.0.1:{server.server_port}/cover.png"}]
+                info["formats"] = [{"format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus",
+                                    "abr": 132, "asr": 48000,
+                                    "url": f"http://127.0.0.1:{server.server_port}/fixture.webm"}]
+                ydl.process_ie_result(info, download=True)
+                return ydl._download_retcode
+
+            with patch("soundcloud_quality.authenticated_session", session), patch.object(yt_dlp.YoutubeDL, "download", download_opus):
+                status, stdout, stderr = self.run_cli([youtube, "-o", str(output)])
+                self.assertEqual(status, 0, stderr)
+                self.assertIn("[source: 251, opus, 132 kbps, 48 kHz] [output codec: opus, re-encoded: no]", stdout)
+                self.assertFalse(list(output.rglob("*.webm")))
+                opus, = output.rglob("*.opus")
+                tags = OggOpus(opus)
+                self.assertEqual(tags["title"], ["Fixture opus"])
+                self.assertIn("metadata_block_picture", tags)
+                hashes = [subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path),
+                                                  "-map", "0:a:0", "-c", "copy", "-f", "hash", "-"])
+                          for path in (webm, opus)]
+                self.assertEqual(*hashes)
+                status, stdout, stderr = self.run_cli([youtube, "--no-cache", "-o", str(output)])
+                self.assertEqual(status, 0, stderr)
+                self.assertIn("Finished: 0 completed.", stdout)
+                status, stdout, stderr = self.run_cli([youtube, "--mp3", "--verbose", "-o", str(output / "compatibility")])
+                self.assertEqual(status, 0, stderr)
+                self.assertIn("Output: MP3 V2.", stdout)
+                self.assertIn("[output codec: mp3, re-encoded: yes]", stdout)
 
     def test_midrun_rejection_refresh_preserves_count_and_skips_completed_with_nocache(self):
         sessions, processed = [], []

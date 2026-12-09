@@ -32,17 +32,19 @@ class DesktopTests(unittest.TestCase):
             self.assertNotIn("private.txt", command)
             args = cli.resolve(cli.parser(defaults), cli.parser(defaults).parse_args(command))
             self.assertIsNone(args.cookies)
+            self.assertTrue(args.original)
 
     def test_paths_unicode_and_spaces_are_individual_arguments_and_settings_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
             cookie = Path(directory, "my cookies.txt")
             cookie.write_text("secret contents must never be copied to preferences")
             settings = Settings(target=URL, output="music & mixes – 2026", cookies=str(cookie), auth="Cookie file",
-                                fallback="firefox", fallback_profile="My Profile", limit="7", no_cache=True)
+                                fallback="firefox", fallback_profile="My Profile", limit="7", no_cache=True, mp3=True)
             command = build_command(settings, "download", directory)
             self.assertEqual(command[command.index("--cookies") + 1], str(cookie))
             self.assertEqual(command[command.index("--refresh-profile") + 1], "My Profile")
             self.assertIn("--no-cache", command)
+            self.assertIn("--mp3", command)
             path = Path(directory, "settings.json")
             save_settings(path, settings)
             self.assertNotIn("secret contents", path.read_text())
@@ -50,6 +52,7 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(restored.cookies, str(cookie))
             self.assertEqual(restored.limit, "7")
             self.assertFalse(restored.no_cache)
+            self.assertTrue(restored.mp3)
             self.assertFalse(path.with_suffix(".tmp").exists())
 
     def test_corrupt_preferences_do_not_silently_change_types(self):

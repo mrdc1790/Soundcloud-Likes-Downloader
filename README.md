@@ -4,7 +4,7 @@ Save audio from SoundCloud likes, playlists, or individual tracks you have permi
 
 The desktop app and CLI share the same download engine, quality rules, and duplicate history. You can inspect source quality before downloading, keep the original audio or convert it with FFmpeg, and stop a desktop batch while retaining completed downloads. [Desktop workflow](DESKTOP_GUI.md) · [CLI workflow tests](tests/test_cli_workflows.py)
 
-**Public defaults:** output `downloads` relative to the terminal; best available source, converted to MP3 V0; no account/cookie/profile preset. Use `--require-hq` to enforce SoundCloud HQ/original, or `--keep-original` to retain source audio.
+**Public defaults:** output `downloads` relative to the terminal; best available source codec preserved; no account/cookie/profile preset. Use `--require-hq` to enforce SoundCloud HQ/original, or `--mp3` for MP3 compatibility.
 
 
 ## Run the CLI in Docker
@@ -158,7 +158,8 @@ For subsequent downloads, keep using `--cookies FILE` alone, or add `--refresh-b
 | `--check-quality [URL]` | Same source listing plus SoundCloud HQ/account report; default is Monster Mashup |
 | `--dry-run` | Collection preview; normal quality/duration/history policies apply, completed-count limit does not |
 | `--preview-limit N` | With `--dry-run`, inspect at most N collection entries, including history skips |
-| `--original`, `--keep-original` | Keep source extension/audio; still add metadata/artwork where supported |
+| `--original`, `--keep-original` | Preserve the source codec (default) |
+| `--mp3` | Convert to MP3 for compatibility (YouTube V2, other sources V0) |
 | `--require-hq` | SoundCloud creator original or full-length audio reporting >=256 kbps |
 | `--allow-standard-quality` | SoundCloud best available source, allowing below 256 kbps |
 | `--nocache`, `--no-cache`, `--no-archive` | Ignore both history files and disable ID-archive reads/writes; keep count, duration and quality safeguards |
@@ -172,11 +173,9 @@ Browsers: Firefox, Chrome, Chromium, Edge, Opera, Brave, Vivaldi, Safari and Wha
 
 `--list-formats` is implemented by this script, not just mentioned as a raw yt-dlp command. It and `--check-quality` inspect a **single track** without downloading audio, requiring FFmpeg, writing library files/history, or changing your original cookies. They still contact the service and use any selected authentication. Collections are rejected to avoid unexpectedly enumerating thousands of tracks. A successful inspection exits zero even if no HQ source is exposed; use `--require-hq` for download enforcement. `--dry-run` previews collections instead.
 
-[SoundCloud HQ is normally 256 kbps AAC](https://help.soundcloud.com/hc/en-us/articles/360051838074-High-Quality-Streaming). MP3 output is **V0 (variable bitrate)**, not a guaranteed 256/320 kbps file. Conversion cannot restore quality absent from the source. `--keep-original` avoids lossy conversion, but artwork/metadata support depends on the container. A creator-enabled original may have no reported bitrate and is not proof of a particular source quality. Available formats and the source actually chosen are reported separately from final completion.
+[SoundCloud HQ is normally 256 kbps AAC](https://help.soundcloud.com/hc/en-us/articles/360051838074-High-Quality-Streaming). Use `--require-hq` to enforce the existing SoundCloud HQ policy. Source audio is preserved by default, and audio-only WebM Opus is copied into an `.opus` container. Metadata and artwork are embedded where supported.
 
-A completed-track line now identifies its **source before conversion**, for example `[source: hls_aac_256k, 256 kbps]` or `[source: creator original FLAC, bitrate unreported]`. Creator originals remain an exception to the numeric HQ cutoff: an original can have an unknown or lower bitrate. MP3 V0 is still the output format unless `--keep-original` is selected. Older completion lines without a source label do not establish which source was downloaded.
-
-For Facebook videos and Reels, use `-F` to see the available streams. Use `--keep-original` to retain the selected source audio, such as AAC in an `.m4a` file, without re-encoding it.
+Completed-track lines report source format, codec, bitrate and sample rate, followed by output codec and whether audio was re-encoded. Use `--mp3` for MP3 compatibility. Existing history applies across output formats.
 
 ## Download history: the same two caches
 

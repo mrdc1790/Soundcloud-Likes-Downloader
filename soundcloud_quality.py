@@ -111,4 +111,4 @@ def quality_summary(info):
     print("HQ stream exposed: yes" if hq else "HQ stream exposed: no (this does not invalidate the login).")
     if any(f.get("format_id") == "download" for f in formats):
         print("Creator-enabled original available; its bitrate may be unreported.")
-    print("SoundCloud HQ is normally 256 kbps AAC. MP3 V0 conversion cannot improve the source.")
+    print("SoundCloud HQ is normally 256 kbps AAC.")

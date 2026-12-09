@@ -22,7 +22,7 @@ class Settings:
     output: str = ""
     limit: str = "1"
     all_tracks: bool = False
-    original: bool = False
+    mp3: bool = False
     require_hq: bool = False
     auth: str = "Guest"
     cookies: str = ""
@@ -94,8 +94,8 @@ def build_command(settings, action, base):
         else:
             command += ["--limit", settings.limit.strip()]
     command.append("--require-hq" if settings.require_hq else "--allow-standard-quality")
-    if settings.original:
-        command.append("--keep-original")
+    if settings.mp3:
+        command.append("--mp3")
     if settings.no_cache:
         command.append("--no-cache")
     if settings.verbose:

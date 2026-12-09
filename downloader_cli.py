@@ -37,7 +37,7 @@ def parser(defaults=None, *, parser_class=argparse.ArgumentParser):
   python script.py https://soundcloud.com/ARTIST/TRACK -F --browser firefox
   python script.py https://soundcloud.com/USER/likes 10 --browser firefox
   python script.py likes --limit 10 --browser firefox
-  python script.py url https://soundcloud.com/ARTIST/TRACK --keep-original
+  python script.py url https://soundcloud.com/ARTIST/TRACK --mp3
   python script.py URL --cookies cookies.txt --refresh-browser firefox
   python script.py --check-quality --browser firefox
 
@@ -69,7 +69,11 @@ likes/count shortcuts use SOUNDCLOUD_LIKES_URL (or the personal edition's defaul
     auth.add_argument("--refresh-browser", choices=browser_names(), help="if file login is missing/rejected, retry once using this browser")
     auth.add_argument("--refresh-profile", help="profile for --refresh-browser (can be a different account)")
     audio = cli.add_argument_group("audio and history")
-    audio.add_argument("--original", "--keep-original", action="store_true", help="keep source audio; still embed metadata/artwork where supported")
+    encoding = audio.add_mutually_exclusive_group()
+    encoding.add_argument("--original", "--keep-original", dest="original", action="store_true", default=True,
+                          help="keep the source codec (default)")
+    encoding.add_argument("--mp3", dest="original", action="store_false",
+                          help="output MP3 for compatibility (YouTube V2, other sources V0)")
     quality = audio.add_mutually_exclusive_group()
     quality.add_argument("--require-hq", action="store_true", help="SoundCloud: require creator original or full-length audio >=256 kbps")
     quality.add_argument("--allow-standard-quality", action="store_true", help="SoundCloud: accept best available source below 256 kbps")
@@ -187,14 +191,9 @@ def build_options(args, completed, cancelled, previous=None):
             return "Already in download_log.txt"
         return None
 
-    processors = [] if args.original else [
-        {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}
-    ]
-    processors += [{"key": "FFmpegMetadata"}, {"key": "EmbedThumbnail"}]
     options = {
         "format": "bestaudio/best",
         "outtmpl": str(output / "%(uploader)s" / "%(title)s [%(id)s].%(ext)s"),
-        "postprocessors": [] if args.inspect or args.dry_run else processors,
         "writethumbnail": not (args.inspect or args.dry_run),
         "match_filter": None if args.inspect else match,
         "ignoreerrors": True,
@@ -245,11 +244,22 @@ def auth_error_message(message):
 
 
 def source_summary(info):
-    bitrate = info.get("abr") or info.get("tbr")
+    bitrate = info.get("abr") or (info.get("tbr") if info.get("vcodec") == "none" else None)
     rate = f"{bitrate:g} kbps" if isinstance(bitrate, (int, float)) else "bitrate unreported"
-    if info.get("format_id") == "download":
-        return f"creator original {(info.get('ext') or '?').upper()}, {rate}"
-    return f"{info.get('format_id') or info.get('ext') or 'unknown format'}, {rate}"
+    format_name = info.get("format_id") or info.get("ext") or "unknown format"
+    if format_name == "download":
+        format_name = f"creator original {(info.get('ext') or '?').upper()}"
+    codec = info.get("acodec")
+    codec = codec if codec not in (None, "none", "unknown") else "codec unreported"
+    sample_rate = info.get("asr")
+    sample_rate = f"{sample_rate / 1000:g} kHz" if sample_rate else "sample rate unreported"
+    return f"{format_name}, {codec}, {rate}, {sample_rate}"
+
+
+def original_extension(info):
+    if info.get("ext") == "webm" and info.get("acodec") == "opus" and info.get("vcodec") == "none":
+        return "opus"
+    return info["ext"]
 
 
 def contextual_error(message, track, verbose=False):
@@ -314,7 +324,9 @@ def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None)
         cli.error(str(error))
     try:
         import yt_dlp
-        from yt_dlp.postprocessor import PostProcessor
+        from yt_dlp.postprocessor import (
+            EmbedThumbnailPP, FFmpegExtractAudioPP, FFmpegMetadataPP, FFmpegVideoRemuxerPP, PostProcessor,
+        )
         from yt_dlp.utils import DownloadCancelled
         from soundcloud_quality import (
             AuthenticationRejected, account_summary, authenticated_session,
@@ -334,6 +346,32 @@ def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None)
     previous = set()
     processing = False
     output = args.output_dir.expanduser()
+    host = (urlparse(args.target).hostname or "").lower()
+    youtube = host in {"youtube.com", "youtu.be"} or host.endswith((".youtube.com", ".youtu.be"))
+    mp3_quality = "2" if youtube else "0"
+
+    class PreserveAudio(FFmpegVideoRemuxerPP):
+        def run(self, info):
+            if info["ext"] != original_extension(info):
+                return super().run(info)
+            return [], info
+
+    class EncodeMP3(FFmpegExtractAudioPP):
+        def run(self, info):
+            self.reencoded = False
+            files, info = super().run(info)
+            info["audio_reencoded"] = self.reencoded
+            return files, info
+
+        def run_ffmpeg(self, path, out_path, codec, more_opts):
+            super().run_ffmpeg(path, out_path, codec, more_opts)
+            self.reencoded = codec != "copy"
+
+    class EmbedSupportedThumbnail(EmbedThumbnailPP):
+        def run(self, info):
+            if info["ext"] in {"mp3", "mkv", "mka", "m4a", "mp4", "m4v", "mov", "ogg", "opus", "flac"}:
+                return super().run(info)
+            return [item["filepath"] for item in info.get("thumbnails", []) if item.get("filepath")], info
 
     class RecordCompletion(PostProcessor):
         def run(self, info):
@@ -352,11 +390,19 @@ def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None)
                     previous.add(title)
                 completed.append(key)
                 source = sources.get(key)
-                suffix = f" [source: {source}]" if source else ""
-                print(f"Completed {len(completed)}: {info.get('title', 'Untitled')}{suffix}")
+                source = source or source_summary(info)
+                downloaded = downloads[0]
+                codec = downloaded.get("acodec", info.get("acodec"))
+                if not args.original:
+                    codec = "mp3"
+                elif codec in (None, "none", "unknown"):
+                    codec = "unreported"
+                reencoded = downloaded.get("audio_reencoded", False)
+                print(f"Completed {len(completed)}: {info.get('title', 'Untitled')} "
+                      f"[source: {source}] [output codec: {codec}, re-encoded: {'yes' if reencoded else 'no'}]")
                 emit("completed", id=str(info.get("id", "")), title=info.get("title", "Untitled"),
-                     source=source or "Not reported", completed=len(completed),
-                     path=info.get("filepath") or info.get("_filename"))
+                     source=source, output_codec=codec, reencoded=reencoded, completed=len(completed),
+                     path=downloaded.get("filepath") or downloaded.get("_filename") or info.get("_filename"))
             processing = False
             check_cancel()
             # after_video runs AFTER postprocessing and the ID archive write.
@@ -449,7 +495,13 @@ def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None)
                     if args.verbose:
                         if is_soundcloud(args.target):
                             print("Source policy: creator original or full-length >=256 kbps." if args.require_hq else "Source policy: best available; may be below 256 kbps.")
-                        print("Output: original source audio." if args.original else "Output: MP3 V0; conversion cannot improve source quality.")
+                        print("Output: original source codec." if args.original else f"Output: MP3 V{mp3_quality}.")
+                    if not args.dry_run:
+                        processor = (PreserveAudio(ydl, preferedformat="webm>opus") if args.original
+                                     else EncodeMP3(ydl, preferredcodec="mp3", preferredquality=mp3_quality))
+                        ydl.add_post_processor(processor)
+                        ydl.add_post_processor(FFmpegMetadataPP(ydl))
+                        ydl.add_post_processor(EmbedSupportedThumbnail(ydl))
                     if not attempt and not args.dry_run:
                         target_count = "all new tracks" if args.limit is None else f"up to {args.limit} new tracks"
                         print(f"Downloading {target_count}; checking both history files." if not args.nocache else f"Downloading {target_count}; history disabled.")
@@ -467,8 +519,8 @@ def main(argv=None, *, defaults=None, event_handler=None, cancel_requested=None)
                             emit("skipped", id=str(info.get("id", "")), title=info.get("title", ""), reason=reason)
                         if reason or incomplete or not info.get("ext"):
                             return reason
-                        final = dict(info, ext=info["ext"] if args.original else "mp3")
-                        if Path(session_ydl.prepare_filename(final)).exists():
+                        extensions = {info["ext"], original_extension(info)} if args.original else {"mp3"}
+                        if any(Path(session_ydl.prepare_filename(dict(info, ext=ext))).exists() for ext in extensions):
                             emit("skipped", id=str(info.get("id", "")), title=info.get("title", ""), reason="Output already exists")
                             return "Output already exists; leaving it unchanged (not a new completion)"
                         if args.dry_run:

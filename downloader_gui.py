@@ -158,9 +158,9 @@ class DownloaderApp:
         ttk.Label(download, text="History skips and failures don't count toward your limit.",
                   style="Muted.TLabel", wraplength=300).grid(row=7, column=0, columnspan=3, sticky="w", pady=(5, 0))
         self._label(download, "Audio", 8)
-        self._check(download, "Keep original source audio", "original", 9)
+        self._check(download, "Convert to MP3 for compatibility", "mp3", 9)
         self._check(download, "Require HQ / creator original", "require_hq", 10)
-        ttk.Label(download, text="Otherwise: best available → MP3 V0.\nConversion cannot improve the source quality.",
+        ttk.Label(download, text="By default, keep the source audio codec.",
                   style="Muted.TLabel", wraplength=300).grid(row=11, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         self._label(auth, "Authentication", 0)

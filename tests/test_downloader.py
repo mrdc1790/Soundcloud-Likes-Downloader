@@ -33,7 +33,7 @@ class DownloaderTests(unittest.TestCase):
             opts = app.build_options(args, [], DownloadCancelled)
             self.assertIsNotNone(opts['match_filter']({'title': 'Track', 'uploader': 'Artist'}))
             self.assertTrue(opts['outtmpl'].endswith('.%(ext)s'))
-            self.assertNotIn('FFmpegExtractAudio', [p['key'] for p in opts['postprocessors']])
+            self.assertIsNone(opts['final_ext'])
             self.assertIn('download_archive', opts)
 
     def test_invalid_arguments(self):
