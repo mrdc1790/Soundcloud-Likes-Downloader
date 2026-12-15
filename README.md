@@ -6,6 +6,7 @@ The desktop app and CLI share the same download engine, quality rules, and dupli
 
 **Public defaults:** output `downloads` relative to the terminal; best available source codec preserved; no account/cookie/profile preset. Use `--require-hq` to enforce SoundCloud HQ/original, or `--mp3` for MP3 compatibility.
 
+Use the [audit commands](#audit-commands) to compare local audio with Spotify or find public SoundCloud releases you may have missed.
 
 ## Run the CLI in Docker
 
@@ -205,6 +206,29 @@ This is a copy/paste-friendly setup guide for anyone receiving a folder of MP3s.
 To use those local tracks on a phone, sign into the **same Spotify account** on both devices, leave Spotify open on the computer, and put the phone and computer on the same Wi-Fi network. On Windows, set the computer's network profile to **Private**: **Settings → Network & Internet → Wi-Fi/Ethernet → [network] → Network profile type → Private**. Then open the playlist on the phone and download it; Spotify can transfer the local tracks along with the regular Spotify tracks. Keep both Spotify apps open until the download finishes.
 
 Afterward, local tracks can sit alongside Spotify-catalog tracks in the same playlist. If a local track does not appear or download, confirm that the MP3 folder has not moved, the desktop app can still see it under Local Files, both devices use the same account and Wi-Fi, and the computer's firewall/network profile is not blocking the connection. Spotify's settings labels and local-file behavior can vary by app version and account plan.
+
+## Audit commands
+
+Run these from the repository with the packages in `requirements.txt` installed. For Spotify lookups, set `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` in your environment or put them in a local `.env` and pass `--spotify-env .env`. The `SPOTIPY_` equivalents also work. See [Spotify Client Credentials](https://developer.spotify.com/documentation/web-api/tutorials/client-credentials-flow).
+
+```text
+# Which files I already have are also on Spotify?
+python find_local_tracks_on_spotify.py --music-dir "path/to/music" --offline-dir downloads --spotify-env .env
+
+# Which public SoundCloud releases might I have missed?
+python find_missed_soundcloud_releases.py --artist-file artist_list.txt --music-dir "path/to/music" --offline-dir downloads --spotify-env .env
+```
+
+Replace `path/to/music` with your library path. With neither folder option, the scripts scan `./downloads`. You can pass just one folder. Create `artist_list.txt` with one artist per line for the missed-release audit. It checks the download histories in `--offline-dir` or `./downloads` by default. Use `--history-dir` if you keep them separately or `--no-history` if you want to audit without them.
+
+| Audit | Start here |
+| --- | --- |
+| Local files on Spotify | `on_spotify.csv` contains local paths, Spotify links, and match evidence. [Local Spotify runbook](docs/LOCAL_SPOTIFY_AUDIT.md) |
+| Missed SoundCloud releases | `candidates.csv` contains uploads with no matching local file, history entry, or Spotify result. [Missed-release runbook](docs/MISSED_SOUNDCLOUD_RELEASES.md) |
+
+The scripts print a dated report folder under `.artist-release-audit/`. The folder also holds the shared metadata cache, so repeat runs can reuse unchanged file tags and recent catalog results. Use `--scan-only` for a local inventory, `--skip-spotify` on the missed-release audit to skip Spotify, or `--spotify-limit 200` to cap new checks in either audit. To stop seeing a SoundCloud upload in candidates or review, copy its `dismiss_key` to `.artist-release-audit/soundcloud-dismissals.txt`.
+
+See the [automation guide](docs/AUTOMATION.md) for scheduled runs and the [report and cache reference](docs/AUDIT_EVIDENCE.md) for history fields and coverage.
 
 ## Troubleshooting and development
 

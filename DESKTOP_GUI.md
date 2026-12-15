@@ -30,6 +30,8 @@ Completed tracks remain saved. Rerun the same URL/count to continue using both o
 
 ## Local state and privacy
 
+Run the collection audits from a terminal. Use the desktop output folder as `--offline-dir` and pass `--music-dir` if you keep an organized library elsewhere. Both audits write dated reports and reuse cached audio metadata. See the [audit commands](README.md#audit-commands) and [report and cache reference](docs/AUDIT_EVIDENCE.md).
+
 - `.soundcloud-gui.json` stores this checkout's form preferences: URLs, library/cookie-file paths, profile choices and audio options. It is ignored by Git. It does not contain cookie contents, passwords, tokens or downloaded account details. Settings save on Start and Close; **Reset to edition defaults** replaces the saved preferences.
 - **Bypass both history files for this run** leaves both caches untouched and resets after the job and on restart. It is never persisted as enabled. Existing-file, count, duration and quality safeguards remain active.
 - The same `download_log.txt` and `downloaded_songs.txt` remain authoritative. No GUI cache migration or third history format is introduced. The Options tab displays their entry counts without editing them.

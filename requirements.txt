@@ -1,2 +1,4 @@
 yt-dlp[default,curl-cffi]>=2026.3.17
+mutagen>=1.47,<2
+requests>=2.32.2,<3
 sv-ttk>=2.6,<3

@@ -10,6 +10,9 @@ download_log*.txt
 .soundcloud-gui.json
 .soundcloud-gui.tmp
 .idea/
+.artist-release-audit/
+.local-spotify-audit/
+artist_list.txt
 
 # Local development files
 /.codex/
